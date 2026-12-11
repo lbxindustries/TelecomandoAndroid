@@ -39,21 +39,36 @@ public class MiniMqtt {
         this.listener = listener;
     }
 
-    public synchronized void connect(String host, int port, boolean tls, String clientId,
+    /** La TV ha rifiutato la connessione con un codice CONNACK. */
+    public static class RefusedException extends IOException {
+        public final int code;
+        RefusedException(int code) {
+            super("connessione rifiutata dalla TV (codice " + code + ")");
+            this.code = code;
+        }
+    }
+
+    /** Contesto TLS che non verifica il certificato della TV (autofirmato). */
+    public static SSLContext trustAllContext(javax.net.ssl.KeyManager[] keyManagers) throws Exception {
+        SSLContext ctx = SSLContext.getInstance("TLS");
+        ctx.init(keyManagers, new TrustManager[]{new X509TrustManager() {
+            public void checkClientTrusted(X509Certificate[] c, String a) {}
+            public void checkServerTrusted(X509Certificate[] c, String a) {}
+            public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
+        }}, null);
+        return ctx;
+    }
+
+    /** @param tls contesto TLS, oppure null per una connessione in chiaro */
+    public synchronized void connect(String host, int port, SSLContext tls, String clientId,
                                      String user, String pass) throws Exception {
         Socket raw = new Socket();
         raw.connect(new InetSocketAddress(host, port), 4000);
         raw.setSoTimeout(6000);
         raw.setTcpNoDelay(true);
         Socket s = raw;
-        if (tls) {
-            SSLContext ctx = SSLContext.getInstance("TLS");
-            ctx.init(null, new TrustManager[]{new X509TrustManager() {
-                public void checkClientTrusted(X509Certificate[] c, String a) {}
-                public void checkServerTrusted(X509Certificate[] c, String a) {}
-                public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
-            }}, null);
-            SSLSocket ssl = (SSLSocket) ctx.getSocketFactory().createSocket(raw, host, port, true);
+        if (tls != null) {
+            SSLSocket ssl = (SSLSocket) tls.getSocketFactory().createSocket(raw, host, port, true);
             ssl.startHandshake();
             s = ssl;
         }
@@ -80,8 +95,14 @@ public class MiniMqtt {
         int len = readRemainingLength();
         byte[] body = new byte[len];
         in.readFully(body);
-        if ((type & 0xF0) != 0x20 || len < 2) throw new IOException("Risposta MQTT non valida");
-        if (body[1] != 0) throw new IOException("Connessione rifiutata dalla TV (codice " + body[1] + ")");
+        if ((type & 0xF0) != 0x20 || len < 2) {
+            closeQuietly();
+            throw new IOException("risposta MQTT non valida");
+        }
+        if (body[1] != 0) {
+            closeQuietly();
+            throw new RefusedException(body[1]);
+        }
 
         socket.setSoTimeout(0);
         running = true;

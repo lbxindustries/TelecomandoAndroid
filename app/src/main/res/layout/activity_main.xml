@@ -74,7 +74,7 @@
 
         <!-- Multimedia -->
         <LinearLayout style="@style/Row" android:layout_marginTop="14dp">
-            <Button style="@style/Key" android:tag="KEY_BACKS" android:text="⏪"/>
+            <Button style="@style/Key" android:tag="KEY_BACK" android:text="⏪"/>
             <Button style="@style/Key" android:tag="KEY_PLAY" android:text="▶"/>
             <Button style="@style/Key" android:tag="KEY_PAUSE" android:text="⏸"/>
             <Button style="@style/Key" android:tag="KEY_STOP" android:text="⏹"/>

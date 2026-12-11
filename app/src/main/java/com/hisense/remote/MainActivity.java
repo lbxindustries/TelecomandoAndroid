@@ -2,7 +2,11 @@ package com.hisense.remote;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Intent;
 import android.content.SharedPreferences;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -18,11 +22,14 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.ArrayDeque;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -44,7 +51,9 @@ public class MainActivity extends Activity implements HisenseTv.Callback {
     private HisenseTv tv;
     private TextView status;
     private View dot;
-    private boolean connecting;
+    private volatile boolean connecting;
+    private final ArrayDeque<String> logLines = new ArrayDeque<>();
+    private static final int REQ_CERT = 1, REQ_KEY = 2;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -64,7 +73,12 @@ public class MainActivity extends Activity implements HisenseTv.Callback {
             clientId = sb.toString();
             prefs.edit().putString("clientId", clientId).apply();
         }
-        tv = new HisenseTv(clientId, this);
+        HisenseTv.Store store = new HisenseTv.Store() {
+            public String get(String k) { return prefs.getString(k, null); }
+            public void put(String k, String v) { prefs.edit().putString(k, v).apply(); }
+        };
+        tv = new HisenseTv(clientId.toLowerCase(Locale.US), store, this);
+        loadCertificate();
 
         status = findViewById(R.id.status);
         dot = findViewById(R.id.dot);
@@ -216,7 +230,10 @@ public class MainActivity extends Activity implements HisenseTv.Callback {
             try {
                 tv.connect(ip);
             } catch (Exception e) {
-                onStatus("TV non raggiungibile (" + ip + ")", false);
+                onLog("Connessione fallita: " + e);
+                if (!(e instanceof MiniMqtt.RefusedException)) {
+                    onStatus("TV non raggiungibile (" + ip + ") — vedi Diagnostica", false);
+                }
             } finally {
                 connecting = false;
             }
@@ -239,6 +256,107 @@ public class MainActivity extends Activity implements HisenseTv.Callback {
     @Override
     public void onPaired(boolean ok) {
         toast(ok ? "Associazione completata ✔" : "Codice errato, riprova");
+    }
+
+    @Override
+    public void onLog(String line) {
+        String t = new java.text.SimpleDateFormat("HH:mm:ss", Locale.US).format(new java.util.Date());
+        synchronized (logLines) {
+            logLines.addLast(t + "  " + line);
+            while (logLines.size() > 300) logLines.removeFirst();
+        }
+    }
+
+    private void showLog() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("App 1.1 · Android ").append(android.os.Build.VERSION.RELEASE)
+                .append(" · IP TV ").append(getIp()).append("\n\n");
+        synchronized (logLines) {
+            for (String l : logLines) sb.append(l).append("\n");
+        }
+        String text = sb.toString();
+        TextView tvLog = new TextView(this);
+        tvLog.setText(text);
+        tvLog.setTextIsSelectable(true);
+        tvLog.setTextSize(11);
+        tvLog.setTypeface(android.graphics.Typeface.MONOSPACE);
+        int pad = (int) (12 * getResources().getDisplayMetrics().density);
+        tvLog.setPadding(pad, pad, pad, pad);
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.addView(tvLog);
+        new AlertDialog.Builder(this)
+                .setTitle("Diagnostica")
+                .setView(sv)
+                .setPositiveButton("Copia", (d, w) -> {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    cm.setPrimaryClip(ClipData.newPlainText("diagnostica", text));
+                    toast("Copiato negli appunti");
+                })
+                .setNegativeButton("Chiudi", null)
+                .show();
+    }
+
+    // ------------------------------------------------------ Certificato client
+
+    private void loadCertificate() {
+        String cert = prefs.getString("cert_pem", null);
+        String key = prefs.getString("key_pem", null);
+        if (cert == null || key == null) {
+            tv.setClientCertificate(null);
+            return;
+        }
+        try {
+            tv.setClientCertificate(VidaaAuth.keyManagers(cert, key));
+            onLog("Certificato client caricato");
+        } catch (Exception e) {
+            tv.setClientCertificate(null);
+            onLog("Certificato client non valido: " + e);
+            toast("Certificato non valido: " + e.getMessage());
+        }
+    }
+
+    private void pickFile(int req) {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        startActivityForResult(i, req);
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (res != RESULT_OK || data == null || data.getData() == null) return;
+        String text = readText(data.getData());
+        if (text == null || !text.contains("-----BEGIN")) {
+            toast("Il file non è in formato PEM");
+            return;
+        }
+        if (req == REQ_CERT) {
+            prefs.edit().putString("cert_pem", text).apply();
+            toast("Certificato importato. Ora scegli la chiave privata (.key)");
+            pickFile(REQ_KEY);
+        } else if (req == REQ_KEY) {
+            prefs.edit().putString("key_pem", text).apply();
+            loadCertificate();
+            reconnect();
+        }
+    }
+
+    private String readText(Uri uri) {
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            ByteArrayOutputStream b = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
+            return b.toString("UTF-8");
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private void reconnect() {
+        net.execute(tv::disconnect);
+        ui.postDelayed(this::connectAsync, 300);
     }
 
     // ------------------------------------------------------------ Impostazioni
@@ -272,8 +390,10 @@ public class MainActivity extends Activity implements HisenseTv.Callback {
             save(ip, mac);
             net.execute(() -> {
                 try {
-                    if (!tv.isConnected()) tv.connect(getIp());
-                    tv.startPairing();
+                    tv.clearToken();
+                    if (tv.isConnected()) tv.disconnect();
+                    tv.connect(getIp());   // senza token avvia da sola l'associazione
+                    if (tv.usesStaticLogin()) tv.startPairing();
                     ui.post(this::askPin);
                 } catch (Exception e) {
                     toast("Impossibile contattare la TV: " + e.getMessage());
@@ -281,21 +401,40 @@ public class MainActivity extends Activity implements HisenseTv.Callback {
             });
         });
 
+        Button cert = new Button(this);
+        cert.setText(prefs.getString("cert_pem", null) != null
+                ? "📄 Certificato client: importato (cambia)" : "📄 Importa certificato client (facoltativo)");
+        cert.setOnClickListener(v -> pickFile(REQ_CERT));
+
+        Button forget = new Button(this);
+        forget.setText("♻ Dimentica associazione");
+        forget.setOnClickListener(v -> {
+            tv.clearToken();
+            toast("Associazione rimossa: alla prossima connessione la TV chiederà un nuovo PIN");
+            reconnect();
+        });
+
+        Button diag = new Button(this);
+        diag.setText("🩺 Diagnostica");
+        diag.setOnClickListener(v -> showLog());
+
         TextView help = new TextView(this);
         help.setText("\nIl telefono e la TV devono essere sulla stessa rete Wi-Fi. "
                 + "Trovi IP e MAC sulla TV in Impostazioni › Rete › Informazioni di rete.");
         help.setTextSize(12);
 
         box.addView(l1); box.addView(ip); box.addView(scan);
-        box.addView(l2); box.addView(mac); box.addView(pair); box.addView(help);
+        box.addView(l2); box.addView(mac); box.addView(pair);
+        box.addView(cert); box.addView(diag); box.addView(forget); box.addView(help);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.addView(box);
 
         new AlertDialog.Builder(this)
                 .setTitle("Impostazioni TV")
-                .setView(box)
+                .setView(scroll)
                 .setPositiveButton("Salva", (d, w) -> {
                     save(ip, mac);
-                    net.execute(tv::disconnect);
-                    ui.postDelayed(this::connectAsync, 200);
+                    reconnect();
                 })
                 .setNegativeButton("Annulla", null)
                 .show();

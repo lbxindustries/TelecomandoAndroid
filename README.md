@@ -31,8 +31,23 @@ Apri la cartella con Android Studio, poi scegli *Build › Build APK(s)*.
 5. Facoltativo: inserisci il MAC della TV e abilita sulla TV *Wake on LAN / Wake on Wireless LAN*,
    così puoi accenderla dal telefono.
 
+## Se la TV viene trovata ma non risponde
+1. Apri ⚙ › **🩺 Diagnostica**. Qui vedi cosa risponde la TV: puoi premere **Copia** e incollare il testo in una segnalazione.
+2. Se compare un PIN sulla TV, scrivilo nell'app. L'app salva il token e dalla volta dopo si collega da sola.
+3. Se la diagnostica dice "errore di rete/TLS" e "potrebbe richiedere il certificato client", la TV accetta
+   solo app con il certificato dell'app ufficiale VIDAA. Puoi importarlo da ⚙ › **📄 Importa certificato client**:
+   prima il certificato (`.pem`), poi la chiave privata (`.key`). Il certificato non è incluso nell'app,
+   perché appartiene a Hisense. Il progetto open source pyvidaa spiega come ricavarlo.
+4. **♻ Dimentica associazione** cancella il token salvato e fa ripartire la richiesta del PIN.
+
+## Come funziona l'accesso
+- Firmware vecchi: utente e password fissi (`hisenseservice`), più il PIN alla prima connessione.
+- Firmware recenti: credenziali che cambiano col tempo. Dopo il PIN la TV rilascia un token valido 7 giorni,
+  che l'app rinnova da sola per 30 giorni. Algoritmo ricavato dal progetto open source
+  [pyvidaa](https://github.com/warrenrees/myhisense-tv) (licenza MIT).
+- L'orologio del telefono deve essere giusto: le credenziali dipendono dall'ora.
+
 ## Limiti
 - Serve una TV Hisense con **VIDAA**. Le Hisense con Android TV / Google TV e quelle con Roku usano
   altri protocolli e non sono supportate.
-- Alcuni firmware VIDAA molto recenti (circa dal 2023) richiedono un certificato client dell'app
-  ufficiale, che questa app non ha. Su quei modelli la connessione può essere rifiutata.
+- Alcuni modelli recenti accettano solo connessioni con il certificato client dell'app ufficiale (vedi sopra).

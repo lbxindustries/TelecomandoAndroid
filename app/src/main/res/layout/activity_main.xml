@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:id="@+id/root"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="14dp">
+
+        <!-- Barra di stato -->
+        <LinearLayout style="@style/Row" android:gravity="center_vertical">
+            <View android:id="@+id/dot" android:layout_width="10dp" android:layout_height="10dp"
+                android:layout_marginStart="6dp" android:background="@drawable/key_power"/>
+            <TextView android:id="@+id/status" android:layout_width="0dp" android:layout_weight="1"
+                android:layout_height="wrap_content" android:layout_marginStart="10dp"
+                android:text="Non connesso" android:textColor="@color/text_dim" android:textSize="14sp"/>
+            <Button android:id="@+id/btnSettings" style="@style/Key" android:layout_width="56dp"
+                android:layout_weight="0" android:layout_height="44dp" android:text="⚙" android:textSize="20sp"/>
+        </LinearLayout>
+
+        <!-- Accensione / sorgente / muto -->
+        <LinearLayout style="@style/Row" android:layout_marginTop="10dp" android:gravity="center_vertical">
+            <Button style="@style/Arrow" android:tag="KEY_POWER" android:text="⏻"
+                android:background="@drawable/key_power"/>
+            <View style="@style/Spacer"/>
+            <Button style="@style/Arrow" android:tag="KEY_MUTE" android:text="🔇" android:textSize="20sp"/>
+        </LinearLayout>
+
+        <!-- Croce direzionale -->
+        <LinearLayout style="@style/Row" android:layout_marginTop="14dp">
+            <View style="@style/Spacer"/>
+            <Button style="@style/Arrow" android:tag="KEY_UP" android:text="▲"/>
+            <View style="@style/Spacer"/>
+        </LinearLayout>
+        <LinearLayout style="@style/Row" android:gravity="center_horizontal">
+            <Button style="@style/Arrow" android:tag="KEY_LEFT" android:text="◀"/>
+            <Button style="@style/Arrow" android:tag="KEY_OK" android:text="OK"
+                android:textStyle="bold" android:textSize="20sp" android:background="@drawable/key_ok"/>
+            <Button style="@style/Arrow" android:tag="KEY_RIGHT" android:text="▶"/>
+        </LinearLayout>
+        <LinearLayout style="@style/Row">
+            <View style="@style/Spacer"/>
+            <Button style="@style/Arrow" android:tag="KEY_DOWN" android:text="▼"/>
+            <View style="@style/Spacer"/>
+        </LinearLayout>
+
+        <!-- Navigazione -->
+        <LinearLayout style="@style/Row" android:layout_marginTop="14dp">
+            <Button style="@style/Key" android:tag="KEY_RETURNS" android:text="↩ Indietro"/>
+            <Button style="@style/Key" android:tag="KEY_HOME" android:text="⌂ Home"/>
+            <Button style="@style/Key" android:tag="KEY_MENU" android:text="☰ Menu"/>
+        </LinearLayout>
+        <LinearLayout style="@style/Row">
+            <Button style="@style/Key" android:tag="KEY_EXIT" android:text="Esci"/>
+            <Button style="@style/Key" android:tag="KEY_INFO" android:text="Info"/>
+            <Button style="@style/Key" android:tag="KEY_SUBTITLE" android:text="Sottotitoli"/>
+        </LinearLayout>
+
+        <!-- Volume e canali -->
+        <LinearLayout style="@style/Row" android:layout_marginTop="14dp">
+            <Button style="@style/Key" android:tag="KEY_VOLUMEUP" android:text="VOL +"/>
+            <View style="@style/Spacer"/>
+            <Button style="@style/Key" android:tag="KEY_CHANNELUP" android:text="CH +"/>
+        </LinearLayout>
+        <LinearLayout style="@style/Row">
+            <Button style="@style/Key" android:tag="KEY_VOLUMEDOWN" android:text="VOL −"/>
+            <View style="@style/Spacer"/>
+            <Button style="@style/Key" android:tag="KEY_CHANNELDOWN" android:text="CH −"/>
+        </LinearLayout>
+
+        <!-- Multimedia -->
+        <LinearLayout style="@style/Row" android:layout_marginTop="14dp">
+            <Button style="@style/Key" android:tag="KEY_BACKS" android:text="⏪"/>
+            <Button style="@style/Key" android:tag="KEY_PLAY" android:text="▶"/>
+            <Button style="@style/Key" android:tag="KEY_PAUSE" android:text="⏸"/>
+            <Button style="@style/Key" android:tag="KEY_STOP" android:text="⏹"/>
+            <Button style="@style/Key" android:tag="KEY_FORWARDS" android:text="⏩"/>
+        </LinearLayout>
+
+        <!-- App -->
+        <LinearLayout style="@style/Row" android:layout_marginTop="14dp">
+            <Button style="@style/Key" android:tag="APP:Netflix:netflix" android:text="Netflix"
+                android:textColor="#FFE50914" android:textStyle="bold"/>
+            <Button style="@style/Key" android:tag="APP:YouTube:youtube" android:text="YouTube"
+                android:textStyle="bold"/>
+            <Button style="@style/Key" android:tag="APP:Prime Video:amazon" android:text="Prime"
+                android:textColor="#FF00A8E1" android:textStyle="bold"/>
+        </LinearLayout>
+
+        <!-- Tastierino numerico -->
+        <Button android:id="@+id/btnNumpad" style="@style/Key" android:layout_width="match_parent"
+            android:layout_weight="0" android:layout_marginTop="14dp" android:text="123  Tastierino numerico"/>
+        <LinearLayout android:id="@+id/numpad" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
+            <LinearLayout style="@style/Row">
+                <Button style="@style/Key" android:tag="KEY_1" android:text="1"/>
+                <Button style="@style/Key" android:tag="KEY_2" android:text="2"/>
+                <Button style="@style/Key" android:tag="KEY_3" android:text="3"/>
+            </LinearLayout>
+            <LinearLayout style="@style/Row">
+                <Button style="@style/Key" android:tag="KEY_4" android:text="4"/>
+                <Button style="@style/Key" android:tag="KEY_5" android:text="5"/>
+                <Button style="@style/Key" android:tag="KEY_6" android:text="6"/>
+            </LinearLayout>
+            <LinearLayout style="@style/Row">
+                <Button style="@style/Key" android:tag="KEY_7" android:text="7"/>
+                <Button style="@style/Key" android:tag="KEY_8" android:text="8"/>
+                <Button style="@style/Key" android:tag="KEY_9" android:text="9"/>
+            </LinearLayout>
+            <LinearLayout style="@style/Row">
+                <View style="@style/Spacer"/>
+                <Button style="@style/Key" android:tag="KEY_0" android:text="0"/>
+                <View style="@style/Spacer"/>
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

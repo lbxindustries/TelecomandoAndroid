@@ -1,0 +1,9 @@
+<resources>
+    <color name="bg">#FF101114</color>
+    <color name="key">#FF24262B</color>
+    <color name="key_pressed">#FF3A3D45</color>
+    <color name="accent">#FF00B2A9</color>
+    <color name="power">#FFD32F2F</color>
+    <color name="text">#FFECEFF1</color>
+    <color name="text_dim">#FF8A9099</color>
+</resources>

@@ -171,23 +171,87 @@ public class MainActivity extends Activity implements HisenseTv.Callback {
         return super.onKeyDown(keyCode, event);
     }
 
+    private volatile boolean poweringOn;
+
+    /** MAC per il Wake-on-LAN: quello scritto nelle impostazioni più quelli rilevati dalla TV. */
+    private List<String> wolMacs() {
+        List<String> macs = new java.util.ArrayList<>();
+        String manual = prefs.getString("mac", "").trim();
+        if (!manual.isEmpty()) macs.add(manual);
+        for (String m : tv.knownMacs()) if (!macs.contains(m)) macs.add(m);
+        return macs;
+    }
+
+    private void wake(List<String> macs) {
+        if (macs.isEmpty()) return;
+        try {
+            int n = HisenseTv.wakeOnLan(macs, getIp());
+            onLog("Wake-on-LAN inviato a " + macs + " (" + n + " pacchetti)");
+        } catch (Exception e) {
+            onLog("Wake-on-LAN fallito: " + e);
+        }
+    }
+
     private void powerPressed() {
-        String mac = prefs.getString("mac", "");
-        if (tv.isConnected()) {
-            send("KEY_POWER");
-        } else if (!mac.isEmpty()) {
-            // TV spenta: proviamo ad accenderla con Wake-on-LAN, poi a riconnetterci
-            net.execute(() -> {
+        if (poweringOn) {
+            toast("Accensione in corso…");
+            return;
+        }
+        net.execute(() -> {
+            List<String> macs = wolMacs();
+            if (tv.isConnected()) {
+                Boolean on = tv.isTvOn();
+                onLog("Tasto accensione: TV " + (on == null ? "stato sconosciuto" : on ? "accesa" : "in standby"));
                 try {
-                    HisenseTv.wakeOnLan(mac, getIp());
-                    toast("Segnale di accensione inviato");
+                    tv.sendKey("KEY_POWER");
                 } catch (Exception e) {
-                    toast("Accensione fallita: " + e.getMessage());
+                    onLog("KEY_POWER non inviato: " + e);
                 }
-            });
-            ui.postDelayed(this::connectAsync, 8000);
-        } else {
-            toast("TV non raggiungibile. Per accenderla imposta il MAC della TV nelle impostazioni ⚙");
+                // in standby (o se non sappiamo) mandiamo anche il Wake-on-LAN: su una TV accesa non fa nulla
+                if (!Boolean.TRUE.equals(on)) wake(macs);
+                return;
+            }
+            // TV non raggiungibile: è spenta del tutto
+            if (macs.isEmpty()) {
+                toast("Non conosco il MAC della TV. Accendila una volta col telecomando: "
+                        + "l'app lo rileverà da sola. Oppure scrivilo in ⚙");
+                return;
+            }
+            new Thread(this::powerOnLoop, "power-on").start();
+        });
+    }
+
+    /** Accende la TV spenta: Wake-on-LAN ripetuto finché la TV risponde, poi KEY_POWER se resta in standby. */
+    private void powerOnLoop() {
+        poweringOn = true;
+        connecting = true;
+        onStatus("Accensione della TV…", false);
+        toast("Accensione della TV…");
+        try {
+            for (int attempt = 0; attempt < 15; attempt++) {
+                wake(wolMacs());
+                try {
+                    Thread.sleep(3000);
+                    tv.connect(getIp());
+                } catch (Exception e) {
+                    continue;   // la TV non risponde ancora
+                }
+                // connessi: chiediamo lo stato e, se è ancora in standby, premiamo "power"
+                for (int i = 0; i < 10 && tv.isTvOn() == null; i++) Thread.sleep(300);
+                if (Boolean.FALSE.equals(tv.isTvOn())) {
+                    onLog("TV raggiunta ma in standby: invio KEY_POWER");
+                    tv.sendKey("KEY_POWER");
+                }
+                toast("TV raggiunta ✔");
+                return;
+            }
+            onStatus("La TV non si è accesa", false);
+            toast("La TV non risponde. Controlla che sulla TV sia attivo \"Wake on LAN\" / \"Wake on Wireless LAN\"");
+        } catch (Exception e) {
+            onLog("Accensione: " + e);
+        } finally {
+            connecting = false;
+            poweringOn = false;
         }
     }
 
@@ -269,7 +333,7 @@ public class MainActivity extends Activity implements HisenseTv.Callback {
 
     private void showLog() {
         StringBuilder sb = new StringBuilder();
-        sb.append("App 1.1 · Android ").append(android.os.Build.VERSION.RELEASE)
+        sb.append("App 1.2 · Android ").append(android.os.Build.VERSION.RELEASE)
                 .append(" · IP TV ").append(getIp()).append("\n\n");
         synchronized (logLines) {
             for (String l : logLines) sb.append(l).append("\n");
@@ -379,9 +443,11 @@ public class MainActivity extends Activity implements HisenseTv.Callback {
         scan.setOnClickListener(v -> scanNetwork(ip, scan));
 
         TextView l2 = new TextView(this);
-        l2.setText("\nMAC della TV (facoltativo, per accenderla)");
+        l2.setText("\nMAC della TV (facoltativo: viene rilevato da solo)");
         EditText mac = new EditText(this);
-        mac.setHint("es. AA:BB:CC:DD:EE:FF");
+        List<String> detected = tv.knownMacs();
+        mac.setHint(detected.isEmpty() ? "es. AA:BB:CC:DD:EE:FF"
+                : "rilevato: " + String.join(", ", detected));
         mac.setText(prefs.getString("mac", ""));
 
         Button pair = new Button(this);

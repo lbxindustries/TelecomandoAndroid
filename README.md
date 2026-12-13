@@ -31,6 +31,17 @@ Apri la cartella con Android Studio, poi scegli *Build › Build APK(s)*.
 5. Facoltativo: inserisci il MAC della TV e abilita sulla TV *Wake on LAN / Wake on Wireless LAN*,
    così puoi accenderla dal telefono.
 
+## Accensione della TV
+Da spenta la TV non è raggiungibile via Wi-Fi. L'app la accende in due modi:
+- **Standby rapido**: se sulla TV è attiva l'accensione rapida (*Impostazioni › Sistema › Alimentazione*,
+  voce tipo "Accensione rapida" / "Fast power on" / "Instant on"), la TV resta collegata alla rete e il tasto ⏻ la riaccende subito.
+- **Wake-on-LAN**: attiva sulla TV *Impostazioni › Rete › Wake on LAN* e/o *Wake on Wireless Network*.
+  Il MAC della TV viene rilevato da solo la prima volta che l'app si collega con la TV accesa:
+  quindi accendila almeno una volta col telecomando originale mentre l'app è aperta.
+
+Il nome e la posizione delle voci cambiano da modello a modello. Con la TV collegata via cavo
+il Wake-on-LAN è più affidabile che via Wi-Fi.
+
 ## Se la TV viene trovata ma non risponde
 1. Apri ⚙ › **🩺 Diagnostica**. Qui vedi cosa risponde la TV: puoi premere **Copia** e incollare il testo in una segnalazione.
 2. Se compare un PIN sulla TV, scrivilo nell'app. L'app salva il token e dalla volta dopo si collega da sola.

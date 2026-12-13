@@ -51,6 +51,8 @@ public class HisenseTv implements MiniMqtt.Listener {
     private String username;            // per salvare il token
     private VidaaAuth.Method method;
     private volatile boolean authenticated;
+    /** Stato della TV: TRUE accesa, FALSE in standby, null sconosciuto. */
+    private volatile Boolean tvOn;
 
     public HisenseTv(String uuid, Store store, Callback cb) {
         this.uuid = uuid;
@@ -70,6 +72,18 @@ public class HisenseTv implements MiniMqtt.Listener {
         return method == VidaaAuth.Method.STATIC;
     }
 
+    public Boolean isTvOn() {
+        return tvOn;
+    }
+
+    /** MAC della TV ricavati automaticamente (per il Wake-on-LAN). */
+    public List<String> knownMacs() {
+        List<String> out = new ArrayList<>();
+        String s = store.get("tv_macs");
+        if (s != null) for (String m : s.split(",")) if (!m.isEmpty()) out.add(m);
+        return out;
+    }
+
     public boolean isAuthenticated() {
         return authenticated;
     }
@@ -84,6 +98,14 @@ public class HisenseTv implements MiniMqtt.Listener {
         disconnect();
         this.host = host;
         authenticated = false;
+        tvOn = null;
+        // descrittore UPnP: versione del protocollo e MAC della TV (per accenderla)
+        String desc = VidaaAuth.fetchDescriptor(host);
+        List<String> macs = VidaaAuth.parseMacs(desc);
+        if (!macs.isEmpty()) {
+            store.put("tv_macs", String.join(",", macs));
+            log("MAC della TV rilevati: " + macs);
+        }
         SSLContext tls = MiniMqtt.trustAllContext(keyManagers);
         log("Connessione a " + host + ":" + PORT
                 + (keyManagers != null ? " con certificato client" : " senza certificato client"));
@@ -92,7 +114,7 @@ public class HisenseTv implements MiniMqtt.Listener {
         if (host.equals(store.get("tok_host")) && tryToken(tls)) return;
 
         // 2) credenziali generate, metodo scelto in base alla versione del protocollo
-        int proto = VidaaAuth.detectProtocol(host);
+        int proto = VidaaAuth.parseProtocol(desc);
         log("Versione protocollo TV: " + (proto < 0 ? "non rilevata" : proto));
         List<VidaaAuth.Method> order = new ArrayList<>();
         if (proto >= 3290) order.add(VidaaAuth.Method.MODERN);
@@ -213,9 +235,11 @@ public class HisenseTv implements MiniMqtt.Listener {
                 me + "/platform_service/data/tokenissuance",
                 me + "/ui_service/data/state",
                 "/remoteapp/mobile/broadcast/ui_service/state",
+                "/remoteapp/mobile/broadcast/platform_service/actions/tvsleep",
         };
         for (String t : topics) mqtt.subscribe(t);
         cb.onStatus("Connesso a " + host, true);
+        if (authenticated || method == VidaaAuth.Method.STATIC) requestState();
     }
 
     public void disconnect() {
@@ -230,6 +254,11 @@ public class HisenseTv implements MiniMqtt.Listener {
     }
 
     // ---------------------------------------------------------------- Comandi
+
+    /** Chiede alla TV se è accesa o in standby (risposta su .../state). */
+    public void requestState() throws Exception {
+        publish("/remoteapp/tv/ui_service/" + topicId + "/actions/gettvstate", "");
+    }
 
     public void sendKey(String key) throws Exception {
         publish("/remoteapp/tv/remote_service/" + topicId + "/actions/sendkey", key);
@@ -290,9 +319,17 @@ public class HisenseTv implements MiniMqtt.Listener {
                 cb.onPaired(ok);
             } else if (topic.endsWith("/platform_service/data/tokenissuance") && j != null) {
                 saveToken(j);
-            } else if (j != null && "authentication".equals(j.optString("statetype"))
-                    && !authenticated) {
-                cb.onPinRequested();
+            } else if (topic.endsWith("/tvsleep")) {
+                tvOn = false;
+                log("La TV è andata in standby");
+            } else if (j != null && j.has("statetype")) {
+                String st = j.optString("statetype");
+                if ("authentication".equals(st)) {
+                    if (!authenticated) cb.onPinRequested();
+                } else {
+                    tvOn = !st.startsWith("fake_sleep");
+                    log("Stato TV: " + (tvOn ? "accesa" : "standby") + " (" + st + ")");
+                }
             }
         } catch (Exception e) {
             log("Errore gestione messaggio: " + e);
@@ -335,32 +372,58 @@ public class HisenseTv implements MiniMqtt.Listener {
 
     // ---------------------------------------------------------------- Wake on LAN
 
-    /** Invia il "magic packet" per accendere la TV (richiede "Wake on LAN/WLAN" attivo sulla TV). */
-    public static void wakeOnLan(String mac, String host) throws Exception {
-        String hex = mac.replaceAll("[^0-9A-Fa-f]", "");
-        if (hex.length() != 12) throw new IllegalArgumentException("Indirizzo MAC non valido");
-        byte[] macBytes = new byte[6];
-        for (int i = 0; i < 6; i++)
-            macBytes[i] = (byte) Integer.parseInt(hex.substring(i * 2, i * 2 + 2), 16);
-        byte[] pkt = new byte[6 + 16 * 6];
-        for (int i = 0; i < 6; i++) pkt[i] = (byte) 0xFF;
-        for (int i = 6; i < pkt.length; i += 6) System.arraycopy(macBytes, 0, pkt, i, 6);
-
-        List<String> targets = new ArrayList<>();
-        targets.add("255.255.255.255");
-        if (host != null && host.matches("\\d+\\.\\d+\\.\\d+\\.\\d+")) {
-            targets.add(host.substring(0, host.lastIndexOf('.')) + ".255");
-            targets.add(host);
+    /**
+     * Invia il "magic packet" a tutti i MAC indicati, su tutti gli indirizzi di broadcast
+     * delle reti locali del telefono (richiede "Wake on LAN/WLAN" attivo sulla TV).
+     */
+    public static int wakeOnLan(List<String> macs, String host) throws Exception {
+        List<InetAddress> targets = new ArrayList<>();
+        targets.add(InetAddress.getByName("255.255.255.255"));
+        for (java.net.NetworkInterface ni : Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) {
+            if (!ni.isUp() || ni.isLoopback()) continue;
+            for (java.net.InterfaceAddress ia : ni.getInterfaceAddresses()) {
+                InetAddress b = ia.getBroadcast();
+                if (b != null && !targets.contains(b)) targets.add(b);
+            }
         }
+        if (host != null && host.matches("\\d+\\.\\d+\\.\\d+\\.\\d+")) {
+            InetAddress sub = InetAddress.getByName(host.substring(0, host.lastIndexOf('.')) + ".255");
+            if (!targets.contains(sub)) targets.add(sub);
+            targets.add(InetAddress.getByName(host));
+        }
+        int sent = 0;
         try (DatagramSocket s = new DatagramSocket()) {
             s.setBroadcast(true);
-            for (String t : targets) {
-                InetAddress a = InetAddress.getByName(t);
-                for (int port : new int[]{7, 9}) {
-                    for (int r = 0; r < 3; r++) s.send(new DatagramPacket(pkt, pkt.length, a, port));
+            for (String mac : macs) {
+                byte[] pkt = magicPacket(mac);
+                for (InetAddress a : targets) {
+                    for (int port : new int[]{9, 7}) {
+                        for (int r = 0; r < 3; r++) {
+                            try {
+                                s.send(new DatagramPacket(pkt, pkt.length, a, port));
+                                sent++;
+                            } catch (Exception ignored) {
+                                // indirizzo non raggiungibile da questa rete: proviamo gli altri
+                            }
+                        }
+                    }
                 }
             }
         }
+        if (sent == 0) throw new java.io.IOException("nessun pacchetto inviato: sei collegato al Wi-Fi?");
+        return sent;
+    }
+
+    static byte[] magicPacket(String mac) {
+        String hex = mac.replaceAll("[^0-9A-Fa-f]", "");
+        if (hex.length() != 12) throw new IllegalArgumentException("Indirizzo MAC non valido: " + mac);
+        byte[] pkt = new byte[6 + 16 * 6];
+        for (int i = 0; i < 6; i++) pkt[i] = (byte) 0xFF;
+        for (int i = 6; i < pkt.length; i++) {
+            int k = (i - 6) % 6;
+            pkt[i] = (byte) Integer.parseInt(hex.substring(k * 2, k * 2 + 2), 16);
+        }
+        return pkt;
     }
 
     // ---------------------------------------------------------------- Ricerca TV

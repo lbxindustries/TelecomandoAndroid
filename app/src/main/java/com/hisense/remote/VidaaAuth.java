@@ -90,8 +90,8 @@ public final class VidaaAuth {
 
     // ------------------------------------------------------ Versione protocollo
 
-    /** Legge la versione del protocollo dal descrittore UPnP della TV, o -1 se non disponibile. */
-    public static int detectProtocol(String host) {
+    /** Scarica il descrittore UPnP della TV (contiene versione del protocollo e MAC), o null. */
+    public static String fetchDescriptor(String host) {
         for (int port : new int[]{38400, 18400}) {
             try {
                 URL url = new URL("http://" + host + ":" + port + "/MediaServer/rendererdevicedesc.xml");
@@ -103,17 +103,41 @@ public final class VidaaAuth {
                     byte[] buf = new byte[4096];
                     int n;
                     while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
-                    String xml = b.toString("UTF-8");
-                    Matcher m = Pattern.compile("transport_protocol\\s*(?:>|[=:])\\s*(\\d+)",
-                            Pattern.CASE_INSENSITIVE).matcher(xml);
-                    if (m.find()) return Integer.parseInt(m.group(1));
+                    return b.toString("UTF-8");
                 } finally {
                     c.disconnect();
                 }
             } catch (Exception ignored) {
             }
         }
-        return -1;
+        return null;
+    }
+
+    /** Versione del protocollo letta dal descrittore, o -1. */
+    public static int parseProtocol(String xml) {
+        if (xml == null) return -1;
+        Matcher m = Pattern.compile("transport_protocol\\s*(?:>|[=:])\\s*(\\d+)",
+                Pattern.CASE_INSENSITIVE).matcher(xml);
+        return m.find() ? Integer.parseInt(m.group(1)) : -1;
+    }
+
+    /** Indirizzi MAC della TV (mac, macEthernet, macWifi) letti dal descrittore. */
+    public static java.util.List<String> parseMacs(String xml) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (xml == null) return out;
+        Matcher m = Pattern.compile("\\b(?:mac|macEthernet|macWifi)\\s*=\\s*([0-9A-Fa-f:\\-]{12,17})")
+                .matcher(xml);
+        while (m.find()) {
+            String hex = m.group(1).replaceAll("[^0-9A-Fa-f]", "").toUpperCase(Locale.US);
+            if (hex.length() != 12 || hex.equals("000000000000")) continue;
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < 12; i += 2) {
+                if (i > 0) sb.append(':');
+                sb.append(hex, i, i + 2);
+            }
+            if (!out.contains(sb.toString())) out.add(sb.toString());
+        }
+        return out;
     }
 
     // --------------------------------------------------- Certificato client
